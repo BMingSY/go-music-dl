@@ -10,6 +10,7 @@ import (
 
 	"github.com/BMingSY/go-music-dl/internal/library"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/netproxy"
 )
 
 // Options controls the optional native smoke test.
@@ -37,6 +38,7 @@ func Run(options Options) error {
 	s := newApp(ctx, cfg, path)
 	s.startup = mygo.App
 	mygo.App.SetName("music-dl")
+	mygo.Updater.SetSource(releaseSource{transport: netproxy.Transport()})
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { s.save(); s.quitting = true; cancel() })
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
 		s.stop()
