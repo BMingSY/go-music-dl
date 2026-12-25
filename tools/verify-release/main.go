@@ -1,4 +1,4 @@
-// Verify the signed update archives before publishing a release.
+// Verify the signed Windows update archive before publishing a release.
 package main
 
 import (
@@ -41,13 +41,14 @@ func verify(c config, root, out string) error {
 	if err != nil || len(pub) != ed25519.PublicKeySize {
 		return fmt.Errorf("invalid update public key")
 	}
-	expected := map[string]string{}
-	for _, target := range []string{"windows-amd64", "darwin-arm64"} {
-		expected[c.Slug+"-"+c.Version+"-"+target+".tar.gz"] = ""
-		expected["update-"+target+".json"] = ""
+	const manifestName = "update-windows-amd64.json"
+	archive := c.Slug + "-" + c.Version + "-windows-amd64.tar.gz"
+	installer := c.Slug + "-setup-" + c.Version + "-amd64.exe"
+	expected := map[string]string{
+		archive:      "",
+		manifestName: "",
+		installer:    "",
 	}
-	expected[c.Slug+"-setup-"+c.Version+"-amd64.exe"] = ""
-	expected[c.Slug+"-"+c.Version+"-arm64.dmg"] = ""
 	if err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -85,25 +86,22 @@ func verify(c config, root, out string) error {
 		}
 		hashes[name] = h.Sum(nil)
 	}
-	for _, target := range []string{"windows-amd64", "darwin-arm64"} {
-		var m manifest
-		data, err := os.ReadFile(expected["update-"+target+".json"])
-		if err != nil {
-			return err
-		}
-		if err := json.Unmarshal(data, &m); err != nil {
-			return err
-		}
-		name := c.Slug + "-" + c.Version + "-" + target + ".tar.gz"
-		info, err := os.Stat(expected[name])
-		if err != nil {
-			return err
-		}
-		wantURL := "https://github.com/" + c.Updates.GitHub + "/releases/download/" + c.Updates.TagPrefix + c.Version + "/" + name
-		sig, err := base64.StdEncoding.DecodeString(m.Signature)
-		if err != nil || m.Version != c.Version || m.URL != wantURL || m.Size != info.Size() || !ed25519.Verify(pub, hashes[name], sig) {
-			return fmt.Errorf("invalid version, URL, size or signature for %s", target)
-		}
+	var m manifest
+	data, err := os.ReadFile(expected[manifestName])
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(data, &m); err != nil {
+		return err
+	}
+	info, err := os.Stat(expected[archive])
+	if err != nil {
+		return err
+	}
+	wantURL := "https://github.com/" + c.Updates.GitHub + "/releases/download/" + c.Updates.TagPrefix + c.Version + "/" + archive
+	sig, err := base64.StdEncoding.DecodeString(m.Signature)
+	if err != nil || m.Version != c.Version || m.URL != wantURL || m.Size != info.Size() || !ed25519.Verify(pub, hashes[archive], sig) {
+		return fmt.Errorf("invalid version, URL, size or signature for windows-amd64")
 	}
 	if err := os.MkdirAll(out, 0755); err != nil {
 		return err

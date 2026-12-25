@@ -6,10 +6,17 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+)
+
+const (
+	archiveName   = "music-dl-0.1.0-windows-amd64.tar.gz"
+	manifestName  = "update-windows-amd64.json"
+	installerName = "music-dl-setup-0.1.0-amd64.exe"
 )
 
 func releaseFixture(t *testing.T) (config, string) {
@@ -22,21 +29,21 @@ func releaseFixture(t *testing.T) (config, string) {
 	c.Updates.PublicKey = base64.StdEncoding.EncodeToString(pub)
 	c.Updates.GitHub, c.Updates.TagPrefix = "BMingSY/go-music-dl", "native-v"
 	root := t.TempDir()
-	for _, target := range []string{"windows-amd64", "darwin-arm64"} {
-		name := "music-dl-0.1.0-" + target + ".tar.gz"
-		data := []byte("signed fixture " + target)
-		sum := sha256.Sum256(data)
-		m := manifest{Version: c.Version, URL: "https://github.com/BMingSY/go-music-dl/releases/download/native-v0.1.0/" + name, Size: int64(len(data)), Signature: base64.StdEncoding.EncodeToString(ed25519.Sign(key, sum[:]))}
-		encoded, err := json.Marshal(m)
-		if err != nil {
-			t.Fatal(err)
-		}
-		writeFixture(t, root, name, data)
-		writeFixture(t, root, "update-"+target+".json", encoded)
+	data := []byte("signed fixture windows-amd64")
+	sum := sha256.Sum256(data)
+	m := manifest{
+		Version:   c.Version,
+		URL:       "https://github.com/BMingSY/go-music-dl/releases/download/native-v0.1.0/" + archiveName,
+		Size:      int64(len(data)),
+		Signature: base64.StdEncoding.EncodeToString(ed25519.Sign(key, sum[:])),
 	}
-	for _, name := range []string{"music-dl-setup-0.1.0-amd64.exe", "music-dl-0.1.0-arm64.dmg"} {
-		writeFixture(t, root, name, []byte("installer fixture"))
+	encoded, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
 	}
+	writeFixture(t, root, archiveName, data)
+	writeFixture(t, root, manifestName, encoded)
+	writeFixture(t, root, installerName, []byte("installer fixture"))
 	return c, root
 }
 
@@ -49,9 +56,21 @@ func writeFixture(t *testing.T, root, name string, data []byte) {
 
 func TestVerifyRelease(t *testing.T) {
 	c, root := releaseFixture(t)
-	// Stale artifacts from the retired platform must not be published.
-	writeFixture(t, root, "music-dl-0.1.0-amd64.dmg", []byte("retired Intel installer"))
-	writeFixture(t, root, "update-darwin-amd64.json", []byte("retired Intel manifest"))
+	checkWindowsRelease(t, c, root)
+}
+
+func TestIgnoreMacOSAssets(t *testing.T) {
+	c, root := releaseFixture(t)
+	for _, arch := range []string{"arm64", "amd64"} {
+		writeFixture(t, root, "music-dl-0.1.0-"+arch+".dmg", []byte("stale installer"))
+		writeFixture(t, root, "music-dl-0.1.0-darwin-"+arch+".tar.gz", []byte("stale archive"))
+		writeFixture(t, root, "update-darwin-"+arch+".json", []byte("stale manifest"))
+	}
+	checkWindowsRelease(t, c, root)
+}
+
+func checkWindowsRelease(t *testing.T, c config, root string) {
+	t.Helper()
 	out := filepath.Join(t.TempDir(), "release-assets")
 	if err := verify(c, root, out); err != nil {
 		t.Fatal(err)
@@ -60,31 +79,46 @@ func TestVerifyRelease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(files) != 7 {
-		t.Fatalf("got %d assets, want 6 assets and checksums", len(files))
+	if len(files) != 4 {
+		t.Fatalf("got %d assets, want 3 Windows assets and checksums", len(files))
+	}
+	var want strings.Builder
+	for _, name := range []string{archiveName, installerName, manifestName} {
+		data, err := os.ReadFile(filepath.Join(out, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprintf(&want, "%x  %s\n", sha256.Sum256(data), name)
 	}
 	sums, err := os.ReadFile(filepath.Join(out, "SHA256SUMS"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(strings.Split(strings.TrimSpace(string(sums)), "\n")) != 6 {
-		t.Fatal("checksums do not cover every published asset")
+	if string(sums) != want.String() {
+		t.Fatalf("got checksums %q, want %q", sums, want.String())
+	}
+}
+
+func TestRejectMissingWindowsAsset(t *testing.T) {
+	for _, name := range []string{archiveName, installerName, manifestName} {
+		t.Run(name, func(t *testing.T) {
+			c, root := releaseFixture(t)
+			if err := os.Remove(filepath.Join(root, name)); err != nil {
+				t.Fatal(err)
+			}
+			checkRejectedRelease(t, c, root)
+		})
 	}
 }
 
 func TestRejectInvalidRelease(t *testing.T) {
-	for _, fault := range []string{"archive", "version", "url", "signature", "size", "missing"} {
+	for _, fault := range []string{"archive", "version", "url", "signature", "size"} {
 		t.Run(fault, func(t *testing.T) {
 			c, root := releaseFixture(t)
 			if fault == "archive" {
-				writeFixture(t, root, "music-dl-0.1.0-darwin-arm64.tar.gz", []byte("tampered archive"))
-			} else if fault == "missing" {
-				if err := os.Remove(filepath.Join(root, "music-dl-setup-0.1.0-amd64.exe")); err != nil {
-					t.Fatal(err)
-				}
+				writeFixture(t, root, archiveName, []byte("tampered archive"))
 			} else {
-				name := "update-darwin-arm64.json"
-				data, err := os.ReadFile(filepath.Join(root, name))
+				data, err := os.ReadFile(filepath.Join(root, manifestName))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -106,15 +140,20 @@ func TestRejectInvalidRelease(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				writeFixture(t, root, name, data)
+				writeFixture(t, root, manifestName, data)
 			}
-			out := filepath.Join(t.TempDir(), "release-assets")
-			if err := verify(c, root, out); err == nil {
-				t.Fatal("invalid release accepted")
-			}
-			if _, err := os.Stat(out); !os.IsNotExist(err) {
-				t.Fatal("invalid release staged for publishing")
-			}
+			checkRejectedRelease(t, c, root)
 		})
+	}
+}
+
+func checkRejectedRelease(t *testing.T, c config, root string) {
+	t.Helper()
+	out := filepath.Join(t.TempDir(), "release-assets")
+	if err := verify(c, root, out); err == nil {
+		t.Fatal("invalid release accepted")
+	}
+	if _, err := os.Stat(out); !os.IsNotExist(err) {
+		t.Fatal("invalid release staged for publishing")
 	}
 }
