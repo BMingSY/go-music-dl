@@ -146,6 +146,13 @@ func (s *app) historyView(c *ui.Context) {
 	s.utilityPagination(c, len(s.cfg.History), 20)
 }
 
+func (s *app) openDownloads() {
+	if s.downloads != nil {
+		s.jobs = s.downloads.Snapshot()
+	}
+	s.modal = "downloads"
+}
+
 func (s *app) downloadsView(c *ui.Context) {
 	ui.Row(c).Gap(20).Margin(0, 0, 16, 0).BorderWidth(0, 0, 1, 0).BorderColor(border).Children(func() {
 		for _, tab := range []struct{ id, label string }{{"", "下载队列"}, {"history", "历史记录"}} {

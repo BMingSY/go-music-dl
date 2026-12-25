@@ -12,8 +12,9 @@ import (
 )
 
 func (s *app) isFavorite(t library.Track) bool {
-	for _, f := range s.cfg.Favorites {
-		if f.Key() == t.Key() {
+	for i := range s.cfg.Favorites {
+		f := &s.cfg.Favorites[i]
+		if f.Source == t.Source && f.ID == t.ID {
 			return true
 		}
 	}

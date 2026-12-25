@@ -55,7 +55,11 @@ func (s *app) artwork(t library.Track) *ui.Bitmap {
 				}
 			}
 		}
-		s.update(func() { img, _ := ui.DecodeBitmap(data); s.images[key] = img; delete(s.imagePending, key) })
+		img, _ := ui.DecodeBitmap(data)
+		s.update(func() {
+			s.images[key] = img
+			delete(s.imagePending, key)
+		})
 	}()
 	return nil
 }

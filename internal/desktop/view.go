@@ -41,7 +41,7 @@ func (s *app) view(c *ui.Context) {
 	w, h := c.Size()
 	ui.Box(c).Fill().Lang("zh-CN").Background(ui.Hex("#eef2f5")).Draw(func(p *ui.Painter, r ui.Rect) {
 		r.H = 600
-		p.Image(pageBackdrop(int(r.W)), r, ui.Contain)
+		p.Image(pageBackdrop(), r, ui.FillBox)
 	}).Children(func() {
 		if s.lyricOpen {
 			s.queryFocused = false
@@ -53,23 +53,25 @@ func (s *app) view(c *ui.Context) {
 			content.Blur(5).Cache()
 		}
 		content.Children(func() {
-			ui.Scroll(c.Key("page-scroll")).Fill().TrackScroll(&s.scroll).Children(func() {
-				ui.Column(c).Width(min(900, w-40)).AlignSelf(ui.Center).Padding(40, 0, 150, 0).Children(func() {
-					s.searchBox(c)
-					s.browseCurrentView(c)
-					if s.page == "playlists" {
-						s.localPlaylistsView(c)
-					} else if s.page == "library" && s.collectionKind == "ranks" {
-						s.rankingsView(c)
-					} else if s.page == "library" && (s.collectionKind == "recommend" || s.collectionKind == "mine") {
-						s.sourcePlaylistsView(c)
-					} else if s.page == "library" && len(s.collections) > 0 {
-						s.collectionsView(c)
-					} else {
-						s.resultsView(c)
-					}
+			if s.showsSongs() {
+				s.resultsView(c, min(900, w-40))
+			} else {
+				ui.Scroll(c.Key("page-scroll")).Fill().TrackScroll(&s.scroll).Children(func() {
+					ui.Column(c).Width(min(900, w-40)).AlignSelf(ui.Center).Padding(40, 0, 150, 0).Children(func() {
+						s.searchBox(c)
+						switch {
+						case s.page == "playlists":
+							s.localPlaylistsView(c)
+						case s.collectionKind == "ranks":
+							s.rankingsView(c)
+						case s.collectionKind == "recommend" || s.collectionKind == "mine":
+							s.sourcePlaylistsView(c)
+						default:
+							s.collectionsView(c)
+						}
+					})
 				})
-			})
+			}
 			s.toolbar(c, h)
 			s.playerView(c)
 		})
@@ -185,8 +187,51 @@ func (s *app) searchBox(c *ui.Context) {
 	})
 }
 
-func (s *app) resultsView(c *ui.Context) {
+func (s *app) resultsView(c *ui.Context, width float32) {
 	tracks := s.shownTracks()
+	size := s.pageSize()
+	pages := max(1, (len(tracks)+size-1)/size)
+	s.pageNumber = max(1, min(pages, s.pageNumber))
+	start := (s.pageNumber - 1) * size
+	end := min(start+size, len(tracks))
+
+	// Keep the header and pagination in the same scrolling surface as the
+	// cards. Only visible rows (plus MyGo's overscan) request cover art.
+	s.queryFocused = false
+	ui.List(c.Key("song-list"), &s.list, end-start+2).Fill().TrackScroll(&s.scroll).Rows(func(row ui.ListRow) {
+		c := row.Context
+		column := ui.Column(c).Width(width).AlignSelf(ui.Center)
+		switch row.Index {
+		case 0:
+			column.Padding(40, 0, 0, 0).Children(func() {
+				s.searchBox(c)
+				s.browseCurrentView(c)
+				s.resultsHeader(c, tracks, start, end, pages)
+			})
+		case end - start + 1:
+			column.Padding(0, 0, 150, 0).Children(func() {
+				if pages > 1 {
+					s.pagination(c, pages)
+				}
+			})
+		default:
+			i := start + row.Index - 1
+			if i+1 < end {
+				column.Padding(0, 0, 15, 0)
+			}
+			column.Children(func() { s.trackCard(c, tracks[i], i, tracks) })
+		}
+	})
+}
+
+func (s *app) pageSize() int {
+	if s.cfg.PageSize < 20 {
+		return 30
+	}
+	return s.cfg.PageSize
+}
+
+func (s *app) resultsHeader(c *ui.Context, tracks []library.Track, start, end, pages int) {
 	local := s.source == "local" && s.page == "library"
 	if len(tracks) == 0 && !local {
 		if s.searching {
@@ -194,14 +239,6 @@ func (s *app) resultsView(c *ui.Context) {
 		}
 		return
 	}
-	size := s.cfg.PageSize
-	if size < 20 {
-		size = 30
-	}
-	pages := max(1, (len(tracks)+size-1)/size)
-	s.pageNumber = max(1, min(pages, s.pageNumber))
-	start := (s.pageNumber - 1) * size
-	end := min(start+size, len(tracks))
 	ui.Row(c).Background(white.Alpha(.85)).Border(1, ui.Hex("#edf2f7")).Radius(12).Padding(10, 12).Margin(0, 0, 15, 0).Shadow(0, 4, 6, 0, ui.RGBA(0, 0, 0, .05)).AlignItems(ui.Center).Children(func() {
 		ui.Column(c).Gap(6).Children(func() {
 			title := fmt.Sprintf("♫ 找到  %d  首歌曲", len(tracks))
@@ -258,18 +295,14 @@ func (s *app) resultsView(c *ui.Context) {
 			ui.Button(c, "批量下载").OnClick(func() { s.addDownloads(s.selectedTracks()) })
 		})
 	}
-	ui.Column(c).Gap(15).Children(func() {
-		for i := start; i < end; i++ {
-			s.trackCard(c, tracks[i], i, tracks)
-		}
+}
+
+func (s *app) pagination(c *ui.Context, pages int) {
+	ui.Row(c).Justify(ui.Center).Gap(12).Margin(20, 0, 0, 0).Children(func() {
+		ui.Button(c, "上一页").Disabled(s.pageNumber == 1).OnClick(func() { s.pageNumber--; s.scroll.ScrollTo(0, 350, ui.Smooth) })
+		ui.Text(c, fmt.Sprintf("%d / %d", s.pageNumber, pages))
+		ui.Button(c, "下一页").Disabled(s.pageNumber == pages).OnClick(func() { s.pageNumber++; s.scroll.ScrollTo(0, 350, ui.Smooth) })
 	})
-	if pages > 1 {
-		ui.Row(c).Justify(ui.Center).Gap(12).Margin(20, 0, 0, 0).Children(func() {
-			ui.Button(c, "上一页").Disabled(s.pageNumber == 1).OnClick(func() { s.pageNumber--; s.scroll.ScrollTo(0, 350, ui.Smooth) })
-			ui.Text(c, fmt.Sprintf("%d / %d", s.pageNumber, pages))
-			ui.Button(c, "下一页").Disabled(s.pageNumber == pages).OnClick(func() { s.pageNumber++; s.scroll.ScrollTo(0, 350, ui.Smooth) })
-		})
-	}
 }
 
 func (s *app) trackCard(c *ui.Context, t library.Track, i int, tracks []library.Track) {
@@ -287,11 +320,6 @@ func (s *app) trackCard(c *ui.Context, t library.Track, i int, tracks []library.
 		cardMotion(row, 3)
 	}
 	row.Children(func() {
-		if s.revealTrack == t.Key() {
-			// Include room below the card so it clears the fixed player bar.
-			ui.Box(c.Key("current-track-target")).Absolute().Left(0).Top(0).Width(1).Height(192).PassThrough().ScrollIntoView()
-			s.revealTrack = ""
-		}
 		if s.batch {
 			selected := s.checked[t.Key()]
 			if ui.Checkbox(c, &selected, "").Label("选择 " + t.Name).Changed() {
@@ -333,8 +361,15 @@ func (s *app) trackCard(c *ui.Context, t library.Track, i int, tracks []library.
 				}
 			})
 			ui.Row(c).Gap(6).Children(func() {
-				for n, tag := range []string{t.Source, t.FormatDuration(), t.FormatSize(), t.FormatBitrate()} {
-					if tag != "" && tag != "-" && (n != 1 || t.Duration > 0) && (n != 2 || t.Size > 0) && (n != 3 || t.Bitrate > 0) {
+				quality := ""
+				if s.current != nil && s.current.Key() == t.Key() {
+					quality = sourceLabel(s.sourceInfo)
+				}
+				if quality == "" && t.Bitrate > 0 {
+					quality = "参考 " + t.FormatBitrate()
+				}
+				for n, tag := range []string{t.Source, t.FormatDuration(), t.FormatSize(), quality} {
+					if tag != "" && tag != "-" && (n != 1 || t.Duration > 0) && (n != 2 || t.Size > 0) {
 						bg, fg := ui.Hex("#edf2f7"), muted
 						if n == 0 {
 							tag = strings.ToUpper(tag)
@@ -373,7 +408,8 @@ func (s *app) trackCard(c *ui.Context, t library.Track, i int, tracks []library.
 					s.search()
 				})
 			}
-			icon, label, outline := "heart", "收藏 "+t.Name, !s.isFavorite(t)
+			favorite := s.isFavorite(t)
+			icon, label, outline := "heart", "收藏 "+t.Name, !favorite
 			if s.page == "collection" || s.page == "favorites" {
 				icon, label, outline = "trash", "移出歌单 "+t.Name, false
 			}
@@ -385,7 +421,7 @@ func (s *app) trackCard(c *ui.Context, t library.Track, i int, tracks []library.
 				s.pendingTracks = []library.Track{t}
 				s.modal = "collections"
 			})
-			if s.isFavorite(t) {
+			if favorite {
 				heart.Background(ui.Hex("#ffe4e6"))
 			}
 			more := iconButton(c, "more", "more", "更多操作 "+t.Name, 36).Background(ui.Hex("#f7fafc")).Border(1, border)
@@ -432,7 +468,7 @@ func (s *app) toolbar(c *ui.Context, h float32) {
 		for _, b := range []struct {
 			key, icon, label string
 			fn               func()
-		}{{"settings", "gear", "系统设置", func() { s.modal = "settings" }}, {"local", "folder", "本地音乐", s.localMusic}, {"downloads", "history", "下载管理", func() { s.modal = "downloads" }}, {"history", "clock", "播放历史", func() { s.modal = "history"; s.utilityPage = 1 }}, {"mini", "mini", "悬浮窗", s.toggleMini}} {
+		}{{"settings", "gear", "系统设置", func() { s.modal = "settings" }}, {"local", "folder", "本地音乐", s.localMusic}, {"downloads", "history", "下载管理", s.openDownloads}, {"history", "clock", "播放历史", func() { s.modal = "history"; s.utilityPage = 1 }}, {"mini", "mini", "悬浮窗", s.toggleMini}} {
 			button := iconButton(c, b.key, b.icon, b.label, 36).Shadow(0, 2, 8, 0, ui.RGBA(0, 0, 0, .12)).OnClick(b.fn)
 			buttonMotion(button, 1.1, 0)
 		}

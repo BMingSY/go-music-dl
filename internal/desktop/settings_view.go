@@ -42,7 +42,7 @@ func (s *app) settingsView(c *ui.Context) {
 					})
 					ui.Row(c).Gap(8).Children(func() {
 						ui.Button(c, "打开目录").OnClick(s.openDownloadDir)
-						ui.Button(c, "下载管理").OnClick(func() { s.modal = "downloads" })
+						ui.Button(c, "下载管理").OnClick(s.openDownloads)
 					})
 				})
 				setting(c, "FFmpeg 路径", func() {

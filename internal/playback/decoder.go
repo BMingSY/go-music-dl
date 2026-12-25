@@ -5,7 +5,6 @@ package playback
 import (
 	"context"
 	"encoding/binary"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -97,6 +96,12 @@ func Open(ffmpeg string, input Input) (*Decoder, error) {
 func (d *Decoder) SampleRate() int { return Rate }
 func (d *Decoder) Channels() int   { return 2 }
 func (d *Decoder) Len() int64 {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.lengthLocked()
+}
+
+func (d *Decoder) lengthLocked() int64 {
 	if d.input.Duration <= 0 {
 		return -1
 	}
@@ -161,7 +166,10 @@ func (d *Decoder) start(frame int64) (*process, error) {
 	if frame > 0 {
 		args = append(args, "-ss", strconv.FormatFloat(float64(frame)/Rate, 'f', 6, 64))
 	}
-	args = append(args, "-i", input.Location, "-map", "0:a:0", "-vn", "-sn", "-dn", "-ac", "2", "-ar", strconv.Itoa(Rate), "-f", "f32le", "pipe:1")
+	// A longer swresample filter keeps the upper treble flat when converting
+	// 44.1 kHz material to the mixer's rate. Same-rate audio needs no resampling.
+	args = append(args, "-i", input.Location, "-map", "0:a:0", "-vn", "-sn", "-dn",
+		"-af", "aresample=filter_size=96", "-ac", "2", "-ar", strconv.Itoa(Rate), "-f", "f32le", "pipe:1")
 	cmd := exec.Command(d.ffmpeg, args...)
 	quietProcess(cmd)
 	// Do not put signed URLs or cookies from ffmpeg's diagnostics in logs/UI.
@@ -240,7 +248,7 @@ func (d *Decoder) Read(samples []float32) (int, error) {
 	if d.proc == p && !d.closed {
 		p.frames += int64(count / 2)
 		if err != nil {
-			length := d.Len()
+			length := d.lengthLocked()
 			switch {
 			case p.err != nil:
 				d.lastErr = errors.New("音频解码失败，请检查文件、来源权限或网络连接")
@@ -290,62 +298,6 @@ func (d *Decoder) Close() error {
 }
 
 func (d *Decoder) Err() error { d.mu.Lock(); defer d.mu.Unlock(); return d.lastErr }
-
-func ProbeDuration(ctx context.Context, ffmpeg string, input Input) time.Duration {
-	if input.Duration > 0 {
-		return input.Duration
-	}
-	name := "ffprobe"
-	if runtime.GOOS == "windows" {
-		name += ".exe"
-	}
-	probe := filepath.Join(filepath.Dir(ffmpeg), name)
-	if _, err := os.Stat(probe); err != nil {
-		p, e := exec.LookPath(name)
-		if e != nil {
-			return 0
-		}
-		probe = p
-	}
-	args, err := inputArgs(input)
-	if err != nil {
-		return 0
-	}
-	// ffprobe does not accept ffmpeg's reconnect input options.
-	args = removeReconnect(args)
-	args = append(args, "-v", "quiet", "-show_entries", "format=duration", "-of", "json", input.Location)
-	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, probe, args...)
-	quietProcess(cmd)
-	b, err := cmd.Output()
-	if err != nil {
-		return 0
-	}
-	var result struct {
-		Format struct {
-			Duration string `json:"duration"`
-		} `json:"format"`
-	}
-	if json.Unmarshal(b, &result) != nil {
-		return 0
-	}
-	seconds, err := strconv.ParseFloat(result.Format.Duration, 64)
-	if err != nil || math.IsNaN(seconds) || math.IsInf(seconds, 0) || seconds < 0 {
-		return 0
-	}
-	return time.Duration(seconds * float64(time.Second))
-}
-
-func removeReconnect(args []string) []string {
-	var out []string
-	for i := 0; i < len(args); i += 2 {
-		if !strings.HasPrefix(args[i], "-reconnect") {
-			out = append(out, args[i:i+2]...)
-		}
-	}
-	return out
-}
 
 func Description() string { return fmt.Sprintf("FFmpeg → PCM %d Hz → MyGo audio", Rate) }
 

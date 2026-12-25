@@ -33,9 +33,8 @@ type app struct {
 	importLink                                                        string
 	importBusy                                                        bool
 	queueOpen, playerVolumeOpen, speedOpen                            bool
-	queueScroll                                                       ui.ScrollState
+	queueList                                                         ui.ListState
 	queueReveal                                                       bool
-	revealTrack                                                       string
 	previewActionsOpen                                                bool
 	speed                                                             float64
 	queryFocused                                                      bool
@@ -67,6 +66,7 @@ type app struct {
 	lyricScroll                                                       ui.ScrollState
 	lastLyric                                                         int
 	searchCancel                                                      context.CancelFunc
+	sorted                                                            trackOrder
 	sortMode                                                          string
 	sortReverse                                                       bool
 
@@ -88,6 +88,7 @@ type app struct {
 	list                        ui.ListState
 	player                      *audio.Player
 	decoder                     *playback.Decoder
+	sourceInfo                  playback.SourceInfo
 	playing, loading, searching bool
 	position, duration          time.Duration
 	searchID, playID            uint64
@@ -132,6 +133,7 @@ func (s *app) redraw() {
 }
 
 func (s *app) save() {
+	s.sorted = trackOrder{}
 	if err := library.SaveConfig(s.configPath, s.cfg); err != nil {
 		s.status = "保存设置失败: " + err.Error()
 	} else if err := s.savePlayback(); err != nil {

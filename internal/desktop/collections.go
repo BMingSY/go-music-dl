@@ -195,6 +195,7 @@ func (s *app) playlistCoverView(c *ui.Context, name, cover, id string, size floa
 
 func (s *app) openSavedPlaylist(p library.Playlist) {
 	s.cancelBrowse()
+	s.list.ScrollTo(0, ui.Start)
 	s.page = "collection"
 	s.localPlaylistID = p.ID
 	s.collectionTitle = p.Name
@@ -295,6 +296,7 @@ func (s *app) importPlaylistLink() {
 
 func (s *app) openLocalPlaylist(p library.Playlist) {
 	if p.ID == "favorites" {
+		s.list.ScrollTo(0, ui.Start)
 		s.page = "favorites"
 		s.pageNumber = 1
 		s.collectionTitle = ""
