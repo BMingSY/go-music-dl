@@ -80,6 +80,9 @@ func (s *app) lyricsView(c *ui.Context) {
 					}
 					ui.Text(c, name).FontSize(min(32, max(20, w*.03))).FontWeight(800).LineHeight(1.2).TextColor(white).TextAlign(ui.Center).Margin(0, 0, 5, 0).MaxLines(2)
 					ui.Text(c, artist).FontSize(min(18, max(14, w*.015))).FontWeight(500).TextColor(white.Alpha(.9)).AlignSelf(ui.Center).Margin(0, 0, 15, 0)
+					if details := sourceDetails(s.sourceInfo); details != "" {
+						ui.Text(c, details).FontSize(12).TextColor(white.Alpha(.9)).AlignSelf(ui.Center).Margin(0, 0, 10, 0)
+					}
 					ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
 						ui.Text(c, clockText(s.position)).FontSize(12).TextColor(white)
 						pos := s.position.Seconds()

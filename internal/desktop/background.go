@@ -4,22 +4,15 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"sync"
 
 	"github.com/egoist/mygo/ui"
 )
 
-var backdropWidth int
-
-var backdrop *ui.Bitmap
-
-// CSS radial-gradient defaults to an ellipse reaching the farthest corner.
-// The native radial primitive is circular, so render this static backdrop once
-// per window width to retain the original gradient's proportions.
-func pageBackdrop(width int) *ui.Bitmap {
-	width = max(1, width)
-	if backdrop != nil && width == backdropWidth {
-		return backdrop
-	}
+// Both horizontal radii and centers are proportional to the window width.
+// Compute the gradient once in normalized coordinates and stretch it on resize.
+var pageBackdrop = sync.OnceValue(func() *ui.Bitmap {
+	const width = 1080
 	img := image.NewNRGBA(image.Rect(0, 0, width, 600))
 	for y := 0; y < 600; y++ {
 		for x := 0; x < width; x++ {
@@ -39,7 +32,5 @@ func pageBackdrop(width int) *ui.Bitmap {
 			img.SetNRGBA(x, y, color.NRGBA{R: uint8(r + .5), G: uint8(g + .5), B: uint8(b + .5), A: 255})
 		}
 	}
-	backdropWidth = width
-	backdrop = ui.NewBitmap(img)
-	return backdrop
-}
+	return ui.NewBitmap(img)
+})

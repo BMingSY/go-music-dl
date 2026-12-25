@@ -13,6 +13,7 @@ import (
 	"github.com/BMingSY/go-music-dl/internal/download"
 	"github.com/BMingSY/go-music-dl/internal/library"
 	"github.com/BMingSY/go-music-dl/internal/lyrics"
+	"github.com/BMingSY/go-music-dl/internal/playback"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/guohuiyuan/music-lib/model"
@@ -200,6 +201,10 @@ func TestRenderPreview(t *testing.T) {
 		s.collectionKind = "song"
 		s.collections = nil
 		s.playerExpanded = name == "player"
+		s.sourceInfo = playback.SourceInfo{}
+		if (s.playerExpanded || name == "lyrics") && os.Getenv("MUSIC_DL_REVIEW_FIXTURE") == "" {
+			s.sourceInfo = playback.SourceInfo{Codec: "aac", SampleRate: 44100, Channels: 2, Bitrate: 128000}
+		}
 		view := s.view
 		w, h := 1080, 740
 		if name == "mini" || name == "mini-paused" || name == "mini-hover" {
@@ -268,6 +273,8 @@ func TestRenderPreview(t *testing.T) {
 			s.jobs = []download.Job{{Track: s.results[0], State: "downloading", Done: 1500000, Total: 5000000}, {Track: s.results[1], State: "done", Done: 3000000, Total: 3000000}, {Track: s.results[2], State: "queued"}}
 		}
 
+		// Each snapshot starts a new window with its own virtual list state.
+		s.list = ui.ListState{}
 		tt := ui.NewTester(view, w, h)
 		tt.Advance(time.Second)
 		if name == "mini-hover" {

@@ -1,8 +1,9 @@
 package desktop
 
 import (
+	"cmp"
 	"context"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/BMingSY/go-music-dl/internal/library"
@@ -133,6 +134,15 @@ func (s *app) localMusic() {
 	s.pageNumber = 1
 }
 
+// Lists are replaced on search, playlist import, history and queue changes.
+// In-place collection edits also invalidate the cached order in save.
+type trackOrder struct {
+	source  *library.Track
+	mode    string
+	reverse bool
+	tracks  []library.Track
+}
+
 func (s *app) shownTracks() []library.Track {
 	tracks := s.results
 	switch s.page {
@@ -150,38 +160,31 @@ func (s *app) shownTracks() []library.Track {
 			}
 		}
 	}
-	if s.sortMode != "" {
-		tracks = append([]library.Track(nil), tracks...)
-		sort.SliceStable(tracks, func(i, j int) bool {
-			a, b := tracks[i], tracks[j]
-			var less bool
-			switch s.sortMode {
-			case "duration":
-				less = a.Duration < b.Duration
-			case "quality":
-				less = a.Bitrate < b.Bitrate
-			case "size":
-				less = a.Size < b.Size
-			default:
-				less = a.Name < b.Name
-			}
-			if s.sortReverse {
-				a, b = b, a
-				switch s.sortMode {
-				case "duration":
-					less = a.Duration < b.Duration
-				case "quality":
-					less = a.Bitrate < b.Bitrate
-				case "size":
-					less = a.Size < b.Size
-				default:
-					less = a.Name < b.Name
-				}
-			}
-			return less
-		})
+	if s.sortMode == "" || len(tracks) < 2 {
+		s.sorted = trackOrder{}
+		return tracks
 	}
-	return tracks
+	order := &s.sorted
+	if order.source == &tracks[0] && len(order.tracks) == len(tracks) && order.mode == s.sortMode && order.reverse == s.sortReverse {
+		return order.tracks
+	}
+	*order = trackOrder{source: &tracks[0], mode: s.sortMode, reverse: s.sortReverse, tracks: slices.Clone(tracks)}
+	slices.SortStableFunc(order.tracks, func(a, b library.Track) int {
+		if order.reverse {
+			a, b = b, a
+		}
+		switch order.mode {
+		case "duration":
+			return cmp.Compare(a.Duration, b.Duration)
+		case "quality":
+			return cmp.Compare(a.Bitrate, b.Bitrate)
+		case "size":
+			return cmp.Compare(a.Size, b.Size)
+		default:
+			return cmp.Compare(a.Name, b.Name)
+		}
+	})
+	return order.tracks
 }
 
 func (s *app) cancelBrowse() {

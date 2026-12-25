@@ -52,6 +52,10 @@ func (s *app) playerView(c *ui.Context) {
 					}
 					ui.Text(c, name).FontSize(14).TextColor(ui.Hex("#111111")).SingleLine().Ellipsis("…")
 					ui.Text(c, artist).FontSize(12).TextColor(ui.Hex("#666666")).SingleLine().Ellipsis("…")
+					if label := sourceLabel(s.sourceInfo); label != "" {
+						ui.Spacer(c)
+						ui.Text(c, label).FontSize(10).FontWeight(600).SingleLine().Shrink(0).TextColor(ui.Hex("#047857")).Background(ui.Hex("#ecfdf5")).Padding(2, 5).Radius(4).Tooltip(sourceDetails(s.sourceInfo))
+					}
 				})
 				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 					pos := s.position.Seconds()
@@ -133,7 +137,7 @@ const queueVisibleRows = 7
 func (s *app) queueView(c *ui.Context) {
 	if s.queueReveal {
 		index := max(0, s.currentQueueIndex())
-		s.queueScroll.Y = float32(max(0, min(index-queueVisibleRows/2, len(s.queue)-queueVisibleRows)) * queueRowHeight)
+		s.queueList.ScrollTo(index, ui.Center)
 		s.queueReveal = false
 	}
 	ui.Column(c).Width(400).Background(white).Border(1, ui.Hex("#eeeeee")).Margin(0, 0, 34, 0).Children(func() {
@@ -142,26 +146,25 @@ func (s *app) queueView(c *ui.Context) {
 			iconButton(c, "locate-current", "target", "定位当前歌曲", 28).Radius(6).Background(white).Border(1, border).Disabled(s.currentQueueIndex() < 0).OnClick(func() { s.queueReveal = true })
 			ui.Button(c, "清空队列").FontSize(11).OnClick(func() { s.queue = nil; s.queueIndex = -1; s.queueOpen = false })
 		})
-		ui.Scroll(c.Key("player-queue-scroll")).Label("播放队列列表").Height(float32(min(queueVisibleRows, len(s.queue)) * queueRowHeight)).TrackScroll(&s.queueScroll).Children(func() {
-			ui.Column(c).Children(func() {
-				for index, track := range s.queue {
-					bg := white
-					if s.current != nil && s.current.Key() == track.Key() {
-						bg = ui.Hex("#e9e9e9")
+		queue := s.queue
+		ui.List(c.Key("player-queue-scroll"), &s.queueList, len(queue)).Label("播放队列列表").Height(float32(min(queueVisibleRows, len(s.queue)) * queueRowHeight)).Rows(func(item ui.ListRow) {
+			c, index := item.Context, item.Index
+			track := queue[index]
+			bg := white
+			if s.current != nil && s.current.Key() == track.Key() {
+				bg = ui.Hex("#e9e9e9")
+			}
+			row := ui.Row(c.Key(track.Key())).Label("队列歌曲 "+track.Name).Height(queueRowHeight).Gap(8).Padding(0, 8, 0, 12).Background(bg).AlignItems(ui.Center).OnClick(func() { s.play(index, s.queue) })
+			row.Children(func() {
+				ui.Text(c, fmt.Sprint(index+1)).FontSize(12).TextColor(muted)
+				ui.Text(c, track.Name).FontSize(12).Grow(1).SingleLine().Ellipsis("…")
+				ui.Text(c, track.Artist).FontSize(12).TextColor(muted).MaxWidth(125).SingleLine().Ellipsis("…")
+				iconButton(c, "remove", "close", "移出队列 "+track.Name, 25).Background(ui.Transparent).OnClick(func() {
+					s.queue = append(s.queue[:index:index], s.queue[index+1:]...)
+					if index <= s.queueIndex {
+						s.queueIndex--
 					}
-					row := ui.Row(c.Key(track.Key())).Label("队列歌曲 "+track.Name).Height(queueRowHeight).Gap(8).Padding(0, 8, 0, 12).Background(bg).AlignItems(ui.Center).OnClick(func() { s.play(index, s.queue) })
-					row.Children(func() {
-						ui.Text(c, fmt.Sprint(index+1)).FontSize(12).TextColor(muted)
-						ui.Text(c, track.Name).FontSize(12).Grow(1).SingleLine().Ellipsis("…")
-						ui.Text(c, track.Artist).FontSize(12).TextColor(muted).MaxWidth(125).SingleLine().Ellipsis("…")
-						iconButton(c, "remove", "close", "移出队列 "+track.Name, 25).Background(ui.Transparent).OnClick(func() {
-							s.queue = append(s.queue[:index:index], s.queue[index+1:]...)
-							if index <= s.queueIndex {
-								s.queueIndex--
-							}
-						})
-					})
-				}
+				})
 			})
 		})
 	})

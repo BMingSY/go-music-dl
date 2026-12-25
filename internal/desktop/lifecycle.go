@@ -88,7 +88,11 @@ func (s *app) ready() {
 			case <-s.ctx.Done():
 				return
 			case <-t.C:
-				s.update(func() { s.tick() })
+				mygo.RunOnMain(func() {
+					if !s.quitting && s.tick() {
+						s.redraw()
+					}
+				})
 			}
 		}
 	}()

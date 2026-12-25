@@ -11,13 +11,16 @@ import (
 	"github.com/egoist/mygo/audio"
 )
 
-func (s *app) tick() {
-	if s.downloads != nil {
+// tick returns whether a window needs to show new playback or download state.
+func (s *app) tick() bool {
+	refresh := s.modal == "downloads" && s.downloads != nil
+	if refresh {
 		s.jobs = s.downloads.Snapshot()
 	}
 	if s.player == nil {
-		return
+		return refresh
 	}
+	position, playing, status := s.position, s.playing, s.status
 	s.position = s.player.Position()
 	s.playing = s.player.Playing()
 	if s.playing && time.Since(s.playbackSaved) >= 10*time.Second {
@@ -26,6 +29,7 @@ func (s *app) tick() {
 	if err := audio.Err(); err != nil {
 		s.status = "音频输出不可用，请检查系统声音设备。"
 	}
+	return refresh || position != s.position || playing != s.playing || status != s.status
 }
 
 func (s *app) play(index int, tracks []library.Track) {
@@ -61,6 +65,7 @@ func (s *app) playFrom(index int, tracks []library.Track, position time.Duration
 	s.position = resumePosition(position, s.duration)
 	s.loading = true
 	s.status = "正在准备播放…"
+	s.redraw()
 	ctx, cancel := context.WithCancel(s.ctx)
 	s.playCancel = cancel
 	cfg := s.cfg
@@ -82,10 +87,6 @@ func (s *app) playFrom(index int, tracks []library.Track, position time.Duration
 			return
 		}
 		input := playback.Input{Location: r.Input, Headers: r.Headers, Duration: time.Duration(track.Duration) * time.Second}
-		input.Duration = playback.ProbeDuration(ctx, ffmpeg, input)
-		if ctx.Err() != nil {
-			return
-		}
 		d, err := playback.Open(ffmpeg, input)
 		if err != nil {
 			s.playError(id, err)
@@ -96,12 +97,19 @@ func (s *app) playFrom(index int, tracks []library.Track, position time.Duration
 			return
 		}
 		context.AfterFunc(ctx, func() { _ = d.Close() })
+		// Known durations allow playback to start before optional probing.
+		var info playback.SourceInfo
+		if input.Duration <= 0 {
+			info = d.Probe(ctx)
+			input.Duration = info.Duration
+		}
 		s.update(func() {
 			if id != s.playID || ctx.Err() != nil {
 				d.Close()
 				return
 			}
 			s.decoder = d
+			s.sourceInfo = info
 			s.player = audio.NewPlayer(d)
 			s.duration = input.Duration
 			s.position = resumePosition(position, s.duration)
@@ -125,7 +133,16 @@ func (s *app) playFrom(index int, tracks []library.Track, position time.Duration
 			s.syncNowPlayingMetadata()
 			s.syncMedia()
 		})
-		lyric, cover := library.Metadata(ctx, track, cfg)
+		if ctx.Err() != nil {
+			return
+		}
+		if track.Duration > 0 {
+			go s.loadSourceInfo(ctx, d)
+		}
+		lyric, cover := r.Lyrics, r.Cover
+		if track.Source != "local" {
+			lyric, cover = library.Metadata(ctx, track, cfg)
+		}
 		if ctx.Err() != nil {
 			return
 		}
@@ -177,6 +194,7 @@ func (s *app) playError(id uint64, err error) {
 }
 
 func (s *app) stop() {
+	s.sourceInfo = playback.SourceInfo{}
 	if s.playCancel != nil {
 		s.playCancel()
 		s.playCancel = nil

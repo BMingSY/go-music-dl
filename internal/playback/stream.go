@@ -47,6 +47,7 @@ type streamSource struct {
 	client    *http.Client
 	transport *http.Transport
 	init      sync.Once
+	probed    chan struct{}
 	initErr   error
 	ranged    bool
 	total     int64
@@ -75,7 +76,7 @@ func newStreamSource(input Input) (*streamSource, error) {
 	s := &streamSource{
 		input: input, path: "/" + rand.Text(), ctx: ctx, cancel: cancel,
 		transport: transport, client: &http.Client{Transport: transport},
-		chunks: make(map[int64]*streamChunk),
+		chunks: make(map[int64]*streamChunk), probed: make(chan struct{}),
 	}
 	s.work = sync.NewCond(&s.mu)
 	s.jobs.Add(streamWorkers)
@@ -165,6 +166,7 @@ func (s *streamSource) fetch(start, end, total int64) ([]byte, string, int64, bo
 }
 
 func (s *streamSource) probe() {
+	defer close(s.probed)
 	data, contentType, total, ranged, err := s.fetch(0, streamFirstChunk-1, 0)
 	s.typeName, s.total, s.ranged, s.initErr = contentType, total, ranged, err
 	if err == nil && ranged {
