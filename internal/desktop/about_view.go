@@ -10,7 +10,7 @@ func (s *app) aboutView(c *ui.Context) {
 	ui.Text(c, "版本 "+mygo.App.Version()).FontSize(14).TextColor(muted)
 	ui.Text(c, "网易云音乐 · Bilibili · 本地音乐").FontSize(14)
 	ui.Column(c).Gap(7).Children(func() {
-		for _, link := range []struct{ label, name, url string }{{"项目地址", "BMingSY/go-music-dl", "https://github.com/BMingSY/go-music-dl"}, {"改自", "guohuiyuan/go-music-dl", "https://github.com/guohuiyuan/go-music-dl"}} {
+		for _, link := range []struct{ label, name, url string }{{"项目地址", "BMingSY/go-music-dl", projectURL}, {"改自", "guohuiyuan/go-music-dl", "https://github.com/guohuiyuan/go-music-dl"}} {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, link.label).Width(56).FontSize(13).TextColor(muted)
 				ui.Link(c, link.name, link.url).FontSize(13).TextColor(accent).Underline()
